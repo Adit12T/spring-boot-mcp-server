@@ -2,6 +2,7 @@ package com.example.mcp.service;
 
 import com.example.mcp.dto.RefundApprovalDto;
 import com.example.mcp.dto.RefundResponseDto;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -57,6 +58,7 @@ public class RefundApprovalService {
     private final Duration ttl;
     private final Clock clock;
 
+    @Autowired
     public RefundApprovalService(PaymentDomainService payments,
                                  @Value("${mcp.refunds.approval-threshold:100.00}") BigDecimal threshold,
                                  @Value("${mcp.refunds.approval-ttl:24h}") Duration ttl) {
