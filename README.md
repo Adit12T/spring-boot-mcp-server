@@ -224,7 +224,7 @@ This is a demo, and these gaps are deliberate:
 
 ## Versions
 
-Spring Boot 4.1.2, Spring AI 2.0.2 (MCP annotations now part of Spring AI), `mcp-server-security` 0.1.14, Resilience4j 2.4 core modules, Java 21.
+Spring Boot 4.2.0, Spring AI 2.1.0 (MCP annotations now part of Spring AI), `mcp-server-security` 0.1.14, Resilience4j 2.4 core modules, Java 21.
 Transport: Streamable HTTP with sessions. The smoke test and ai-eval initialise with protocol version `2025-06-18`.
 The stateless MCP revision `2026-07-28` is not adopted here yet.
 
