@@ -3,11 +3,13 @@
 #   ./docker/get-token.sh engineering            edi:read logs:read source:read
 #   ./docker/get-token.sh orders                 orders:read
 #   ./docker/get-token.sh orders payments:refund orders:read + payments:refund
+#   ./docker/get-token.sh approver               payments:approve (a person approving refunds)
 set -eu
 case "${1:-engineering}" in
   engineering) id=mcp-engineering-agent; secret=engineering-agent-dev-secret ;;
   orders)      id=mcp-orders-agent;      secret=orders-agent-dev-secret ;;
-  *) echo "usage: $0 engineering|orders [extra-scope]" >&2; exit 2 ;;
+  approver)    id=mcp-refund-approver;   secret=refund-approver-dev-secret ;;
+  *) echo "usage: $0 engineering|orders|approver [extra-scope]" >&2; exit 2 ;;
 esac
 extra=""
 [ -n "${2:-}" ] && extra="--data-urlencode scope=$2"

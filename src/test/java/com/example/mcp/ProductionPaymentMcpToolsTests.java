@@ -1,8 +1,9 @@
 package com.example.mcp;
 
 import com.example.mcp.dto.RefundResponseDto;
-import com.example.mcp.mcp.ProductionPaymentMcpTools;
+import com.example.mcp.tools.ProductionPaymentMcpTools;
 import com.example.mcp.service.PaymentDomainService;
+import com.example.mcp.service.RefundApprovalService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,8 +40,11 @@ class ProductionPaymentMcpToolsTests {
     private final StringRedisTemplate redis = mock(StringRedisTemplate.class);
     @SuppressWarnings("unchecked")
     private final ValueOperations<String, String> values = mock(ValueOperations.class);
-    private final ProductionPaymentMcpTools tools = new ProductionPaymentMcpTools(new PaymentDomainService(), redis,
-            io.github.resilience4j.bulkhead.Bulkhead.ofDefaults("refundToolBulkhead"));
+    private final PaymentDomainService payments = new PaymentDomainService();
+    private final RefundApprovalService approvals =
+            new RefundApprovalService(payments, new BigDecimal("100.00"), Duration.ofHours(24));
+    private final ProductionPaymentMcpTools tools = new ProductionPaymentMcpTools(payments, redis,
+            io.github.resilience4j.bulkhead.Bulkhead.ofDefaults("refundToolBulkhead"), approvals);
 
     @BeforeEach
     void authenticateAsTenantOne() {
@@ -69,6 +73,19 @@ class ProductionPaymentMcpToolsTests {
         assertEquals("ERR_INVALID_IDEMPOTENCY_KEY",
             tools.issueRefund("x", "ORD-123456", new BigDecimal("10.00")).errorCode());
 
+        verify(values, never()).setIfAbsent(anyString(), anyString(), any(Duration.class));
+    }
+
+    @Test
+    void refundAboveTheThresholdWaitsForAPersonAndMovesNoMoney() {
+        RefundResponseDto held = tools.issueRefund(KEY, "ORD-123456", new BigDecimal("250.00"));
+
+        assertEquals("APPROVAL_REQUIRED", held.errorCode());
+        assertFalse(held.success());
+        assertTrue(held.approvalId().startsWith("APR-"));
+        assertTrue(tools.getRefundApproval(held.approvalId()).success());
+        assertEquals("PENDING", tools.getRefundApproval(held.approvalId()).approval().status());
+        assertEquals("ERR_INVALID_APPROVAL_ID", tools.getRefundApproval("../etc").error().errorCode());
         verify(values, never()).setIfAbsent(anyString(), anyString(), any(Duration.class));
     }
 

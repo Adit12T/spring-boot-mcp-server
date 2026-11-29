@@ -97,7 +97,7 @@ public class ToolCallAspect {
     }
 
     /** A short SHA-256 fingerprint of the arguments: enough to correlate calls, without storing the values. */
-    static String hash(Object[] arguments) {
+    public static String hash(Object[] arguments) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256")
                 .digest(Arrays.deepToString(arguments).getBytes(StandardCharsets.UTF_8));

@@ -3,7 +3,7 @@ package com.example.mcp;
 import com.example.mcp.dto.EdiComparisonDto;
 import com.example.mcp.dto.ErrorAnalysisDto;
 import com.example.mcp.dto.SourceSnippetDto;
-import com.example.mcp.mcp.EngineeringMcpTools;
+import com.example.mcp.tools.EngineeringMcpTools;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;

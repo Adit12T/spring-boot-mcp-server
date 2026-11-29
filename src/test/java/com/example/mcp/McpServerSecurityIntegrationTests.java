@@ -1,7 +1,8 @@
 package com.example.mcp;
 
 import com.example.mcp.dto.EdiComparisonDto;
-import com.example.mcp.mcp.EngineeringMcpTools;
+import com.example.mcp.service.RefundApprovalService;
+import com.example.mcp.tools.EngineeringMcpTools;
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
@@ -30,6 +31,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
 
@@ -72,9 +74,13 @@ class McpServerSecurityIntegrationTests {
 
     /** A signed access token, as the identity provider would issue it. */
     private static String token(String audience, String scope) throws JOSEException {
+        return token(audience, scope, "agent-1");
+    }
+
+    private static String token(String audience, String scope, String subject) throws JOSEException {
         JWTClaimsSet claims = new JWTClaimsSet.Builder()
             .issuer(issuer())
-            .subject("agent-1")
+            .subject(subject)
             .audience(audience)
             .claim("scope", scope)
             .claim("tenant_id", "tenant-1")
@@ -134,6 +140,49 @@ class McpServerSecurityIntegrationTests {
 
     @Autowired
     private MeterRegistry meterRegistry;
+
+    @Autowired
+    private RefundApprovalService approvals;
+
+    private String pendingApproval(String idempotencyKey) {
+        return approvals.requestOrGet("tenant-1", idempotencyKey, "ORD-123456", new BigDecimal("250.00"), "agent-1")
+            .approvalId();
+    }
+
+    @Test
+    void anAgentTokenCannotApproveRefunds() throws Exception {
+        String id = pendingApproval("it-approval-0001");
+        mockMvc.perform(post("/approvals/refunds/" + id + "/approve")
+                .header("Authorization", "Bearer " + token("http://localhost/mcp", "orders:read payments:refund")))
+            .andExpect(status().isForbidden());
+        assertEquals("PENDING", approvals.find("tenant-1", id).orElseThrow().status());
+    }
+
+    @Test
+    void theRequesterCannotApproveEvenWithTheApproverScope() throws Exception {
+        String id = pendingApproval("it-approval-0002");
+        mockMvc.perform(post("/approvals/refunds/" + id + "/approve")
+                .header("Authorization", "Bearer " + token("http://localhost/mcp", "payments:approve", "agent-1")))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.errorCode").value("ERR_SELF_APPROVAL"));
+    }
+
+    @Test
+    void anApproverCanListAndApproveAPendingRefund() throws Exception {
+        String id = pendingApproval("it-approval-0003");
+        String approver = "Bearer " + token("http://localhost/mcp", "payments:approve", "alice");
+
+        mockMvc.perform(get("/approvals/refunds").header("Authorization", approver))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[?(@.approvalId == '" + id + "')]").exists());
+        mockMvc.perform(post("/approvals/refunds/" + id + "/approve").header("Authorization", approver))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("APPROVED"))
+            .andExpect(jsonPath("$.decidedBy").value("alice"))
+            .andExpect(jsonPath("$.refundId").value(containsString("REF-")));
+        mockMvc.perform(post("/approvals/refunds/" + id + "/approve").header("Authorization", approver))
+            .andExpect(status().isConflict());
+    }
 
     @Test
     void mcpEndpointRejectsAnonymousCallsAndPointsToItsResourceMetadata() throws Exception {

@@ -1,6 +1,7 @@
 # Secure Spring Boot MCP Server
 
 [![CI](https://github.com/Adit12T/spring-boot-mcp-server/actions/workflows/ci.yml/badge.svg)](https://github.com/Adit12T/spring-boot-mcp-server/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 A reference **Model Context Protocol (MCP) Server** showing production security and resilience patterns, built with **Spring Boot 4.1**, **Spring AI**, **Spring Security OAuth 2.1**, **Redis Idempotency**, and **Resilience4j Bulkheads**.
 
@@ -40,6 +41,7 @@ flowchart LR
 | PII masking | Emails and long numbers in log text are masked before the text reaches the model | `PiiMasker` |
 | Idempotency | A refund key is locked in Redis, marked completed on success, released on failure, and rejected if reused for a different refund | `ProductionPaymentMcpTools` |
 | Concurrency limit | The refund tool has a bulkhead with a structured "busy" fallback | `ResilienceConfig`, `ProductionPaymentMcpTools` |
+| Human approval | Refunds above a threshold (100.00 by default) move no money until a person approves them. Approval is a REST API that needs `payments:approve`, a scope no agent client has, and the requester can never approve their own request | `RefundApprovalService`, `RefundApprovalController` |
 | Tool hints | Every tool declares `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, so clients can ask for confirmation before the refund tool | `@McpTool(annotations = ...)` |
 | Structured errors | Tools return an error code, message and recovery hint, so the agent knows whether to retry | DTOs in `dto/` |
 
@@ -57,7 +59,8 @@ Outcomes are `SUCCESS`, `TOOL_ERROR` (handled error returned to the agent), `DEN
 | Tool | Required scope | What it does |
 |---|---|---|
 | `get_order_status` | `orders:read` | Returns the status of an order for the authenticated tenant |
-| `issue_customer_refund` | `payments:refund` | Issues a refund up to $500, with an idempotency key and a concurrency limit |
+| `issue_customer_refund` | `payments:refund` | Issues a refund up to $500, with an idempotency key and a concurrency limit. Above the approval threshold it returns `APPROVAL_REQUIRED` and an `approvalId` |
+| `get_refund_approval` | `payments:refund` | Read-only status of a refund waiting for approval: PENDING, APPROVED (with refund id), REJECTED (with reason) or EXPIRED |
 | `compare_edi_environments` | `edi:read` | Compares EDI files between two environments for a line of business and returns missing, extra, duplicate and changed members with likely causes |
 | `analyze_error_logs` | `logs:read` | Groups errors from the logs and returns class and line, root cause, suggested fix, a regression test draft, and whether the error still occurs after the fix |
 | `get_java_source` | `source:read` | Returns the lines around a line of an application class |
@@ -65,6 +68,40 @@ Outcomes are `SUCCESS`, `TOOL_ERROR` (handled error returned to the agent), `DEN
 The three engineering tools are read-only and run on the sample data in `sample-data/` and `sample-app/`.
 Their logic is the same code as my two agent demos, packaged under `com.example.mcp.agents`:
 the EDI reconciliation agent and the Java debugging agent.
+
+## Human approval for refunds
+
+```mermaid
+sequenceDiagram
+    participant A as Agent (payments:refund)
+    participant S as MCP server
+    participant P as Person (payments:approve)
+    A->>S: issue_customer_refund(key, ORD-123456, 250.00)
+    S-->>A: APPROVAL_REQUIRED, approvalId APR-…  (no money moved)
+    P->>S: GET /approvals/refunds
+    P->>S: POST /approvals/refunds/APR-…/approve
+    S-->>P: APPROVED, refundId REF-…
+    A->>S: issue_customer_refund(same key, same order, same amount)
+    S-->>A: refund REF-… (idempotent: never paid twice)
+```
+
+- **The agent can only ask.** Approving is a REST endpoint, not an MCP tool, so it never appears in `tools/list`.
+  It needs `payments:approve`, which only the approver client gets.
+- **Separation of duties.** The subject that requested a refund gets `403 ERR_SELF_APPROVAL`, even with the approver scope.
+- **Same key, same request.** Retries with the same idempotency key return the same pending request. Once the request
+  is approved they return the issued refund. A key reused for another order or amount is refused.
+- **Expiry.** Requests not decided within 24 hours expire; a later retry opens a new request.
+- **Audited.** Every approve and reject is an audit event (`approve_refund`, `reject_refund`), including refused attempts.
+
+Try it with the Docker stack: `./docker/smoke-test.sh` runs the whole flow with real Keycloak tokens, and
+`./docker/get-token.sh approver` gives you an approver token for `curl`:
+
+```bash
+curl -s -H "Authorization: Bearer $(./docker/get-token.sh approver)" http://localhost:8080/approvals/refunds
+curl -s -X POST -H "Authorization: Bearer $(./docker/get-token.sh approver)" http://localhost:8080/approvals/refunds/APR-XXXXXXXX/approve
+curl -s -X POST -H "Authorization: Bearer $(./docker/get-token.sh approver)" -H 'Content-Type: application/json' \
+  -d '{"reason":"duplicate claim"}' http://localhost:8080/approvals/refunds/APR-XXXXXXXX/reject
+```
 
 ## Prompts
 
@@ -106,6 +143,7 @@ Two demo clients show scoping:
 |---|---|---|
 | `mcp-engineering-agent` | `edi:read logs:read source:read` | `./docker/get-token.sh engineering` |
 | `mcp-orders-agent` | `orders:read`, plus `payments:refund` only when asked for | `./docker/get-token.sh orders` or `./docker/get-token.sh orders payments:refund` |
+| `mcp-refund-approver` | `payments:approve` (stands in for a back-office person; use a real user login in production) | `./docker/get-token.sh approver` |
 
 Every token carries `tenant_id=tenant-demo` and the audience `http://localhost:8080/mcp`, so
 audience validation stays on. Ports are published on `127.0.0.1` only, and the server runs as a
@@ -145,7 +183,9 @@ No Redis or Keycloak is needed to run the tests.
 |---|---|
 | `McpServerSecurityIntegrationTests` | Starts the whole server against a stand-in identity provider and sends real signed tokens: anonymous calls get 401 with a pointer to the resource metadata, a token for another audience is rejected, a token for this server is accepted, and a tool is denied without its scope (and the denial is recorded) |
 | `ToolCallAspectTests` | Audit events never contain argument values, outcomes are classified correctly, and the rate limit is per tool |
-| `ProductionPaymentMcpToolsTests` | Refund input guardrails, the idempotency lock's life cycle, and rejection of a reused key |
+| `ProductionPaymentMcpToolsTests` | Refund input guardrails, the idempotency lock's life cycle, rejection of a reused key, and refunds above the threshold held without touching Redis |
+| `RefundApprovalServiceTests` | Separation of duties, same request on retry, the refund returned after approval, tenant isolation, rejection, expiry |
+| `McpServerSecurityIntegrationTests` (approval cases) | With real signed tokens: an agent token gets 403 on approve, the requester gets `ERR_SELF_APPROVAL`, an approver lists and approves, a second approval gets 409 |
 | `EngineeringMcpToolsTests` | The three engineering tools on the sample data, including path guardrails |
 | `PiiMaskerTests` | Emails and long numbers are masked; ordinary technical text is left alone |
 
@@ -160,6 +200,7 @@ No Redis or Keycloak is needed to run the tests.
 | Prompt injection steering a tool to other files | Allow-list patterns on every argument that reaches the file system |
 | Sensitive data leaking to the model through logs | PII masking of log text; arguments hashed in the audit trail |
 | Duplicate money movement on retries | Redis idempotency lock with completed and released states |
+| An agent talked into a large refund (prompt injection) | Amounts above the threshold wait for a person; approval needs a scope agents never get, and self-approval is refused |
 | A runaway agent looping on a tool | Per-tenant, per-tool rate limit and a bulkhead on refunds |
 | No record of what an agent did | Audit line for every call, including denied ones |
 
@@ -170,14 +211,19 @@ This is a demo, and these gaps are deliberate:
 - The refund and order domain is an in-memory stub. No payment system is called.
 - Rate limits are held in memory per server instance. A multi-instance deployment needs a shared store such as Redis.
 - Audit events go to the application log. A real deployment would ship them to tamper-evident storage.
-- The refund tool relies on the client honouring `destructiveHint` for confirmation. Server-side human approval
-  (MCP elicitation) is not implemented.
+- Approval requests are held in memory per instance; a real deployment would store them with the payment ledger.
+  The approver here is a client-credentials client standing in for a person; production would use a user login (authorization code + MFA).
+- Approval runs outside the MCP session (REST), so it works with any client. MCP elicitation, where the server
+  asks the user in the client's own UI, is not used.
 - The Keycloak realm in `docker/` is for local use: fixed client secrets, `start-dev`, plain HTTP.
-- Tool descriptions and prompts have not been scored against an evaluation set.
+- Tool descriptions are checked by [ai-eval](https://github.com/Adit12T/ai-eval) (`suites/mcp-server.yaml`: protocol, the full
+  scope matrix, guardrails, idempotency, approval); whether an agent picks the right tool from them has not been scored yet.
 
 ## Versions
 
 Spring Boot 4.1.2, Spring AI 2.0.2 (MCP annotations now part of Spring AI), `mcp-server-security` 0.1.14, Resilience4j 2.4 core modules, Java 21.
+Transport: Streamable HTTP with sessions. The smoke test and ai-eval initialise with protocol version `2025-06-18`.
+The stateless MCP revision `2026-07-28` is not adopted here yet.
 
 ## Configuration
 
@@ -185,11 +231,30 @@ Spring Boot 4.1.2, Spring AI 2.0.2 (MCP annotations now part of Spring AI), `mcp
 |---|---|---|---|
 | `mcp.security.validate-audience` | `MCP_VALIDATE_AUDIENCE` | `true` | Reject tokens whose audience is not this server |
 | `tool-resilience.calls-per-minute` | `MCP_TOOL_CALLS_PER_MINUTE` | `60` | Calls per tenant per tool per minute |
+| `mcp.refunds.approval-threshold` | `MCP_REFUND_APPROVAL_THRESHOLD` | `100.00` | Refunds above this amount wait for a human approver |
+| `mcp.refunds.approval-ttl` | `MCP_REFUND_APPROVAL_TTL` | `24h` | How long a request may wait before it expires |
 | `spring.security.oauth2.resourceserver.jwt.issuer-uri` | `OAUTH2_ISSUER_URI` | local Keycloak | Token issuer |
 
 The engineering tools read their data locations from `application.yml` (`demo.edi.*`, `demo.logs.*`, `demo.source.*`).
 Each can be overridden with an environment variable, for example `EDI_CANDIDATE_DIR`.
 
+## Project layout
+
+```
+src/main/java/com/example/mcp/
+├── tools/      MCP tools, resources and prompts (what agents see)
+├── web/        REST endpoints for people (refund approval)
+├── service/    domain services: payments, refund approvals
+├── agents/     EDI reconciliation and log-debugging logic (same code as the two agent demos)
+├── security/   caller identity from the JWT, PII masking
+├── audit/      audit events, rate limit and metrics around every tool call
+├── config/     Spring Security (OAuth 2.1) and Resilience4j configuration
+└── dto/        tool and API results, including structured errors
+docker/         Keycloak realm, token helper, end-to-end smoke test
+sample-data/    synthetic EDI files and logs for the engineering tools
+sample-app/     small Java app with deliberate bugs (read by the debugging tools)
+```
+
 ## License
 
-Copyright © 2026 Aditya Tripathi. All rights reserved. The code is published for viewing only; see [LICENSE](LICENSE). Security reports: see [SECURITY.md](SECURITY.md).
+Apache License 2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE). Copyright © 2026 Aditya Tripathi. Security reports: see [SECURITY.md](SECURITY.md).
