@@ -56,5 +56,5 @@ code=$(approvals "$approver" "$approval/approve")
 [ "$code" = 200 ] && grep -q '"APPROVED"' "$TMP/body" && echo "PASS approver approved $approval" \
   || { echo "FAIL approver got $code"; cat "$TMP/body"; exit 1; }
 
-call_tool "$refund" "$REFUND" | grep -q '"refundId":"REF-' && echo "PASS agent retry with the same key returns the issued refund" \
+call_tool "$refund" "$REFUND" | grep -q 'REF-[A-Z0-9]\{8\}' && echo "PASS agent retry with the same key returns the issued refund" \
   || { echo "FAIL retry after approval did not return the refund"; cat "$TMP/body"; exit 1; }
