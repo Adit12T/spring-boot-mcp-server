@@ -50,6 +50,11 @@ mcp:
   security:
     # Reject tokens whose audience is not this server (MCP authorization spec). Turn off only for local experiments.
     validate-audience: ${MCP_VALIDATE_AUDIENCE:true}
+  refunds:
+    # Refunds above this amount wait for a human with the payments:approve scope (RefundApprovalController).
+    approval-threshold: ${MCP_REFUND_APPROVAL_THRESHOLD:100.00}
+    # Pending approvals expire after this long.
+    approval-ttl: ${MCP_REFUND_APPROVAL_TTL:24h}
 
 tool-resilience:
   # Applied per tenant and per tool by ToolCallAspect.

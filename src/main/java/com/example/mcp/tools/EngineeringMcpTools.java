@@ -1,4 +1,4 @@
-package com.example.mcp.mcp;
+package com.example.mcp.tools;
 
 import com.example.mcp.agents.debug.ErrorGrouper;
 import com.example.mcp.agents.debug.LogReader;

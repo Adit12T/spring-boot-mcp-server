@@ -1,4 +1,4 @@
-package com.example.mcp.mcp;
+package com.example.mcp.tools;
 
 import org.springframework.ai.mcp.annotation.McpArg;
 import org.springframework.ai.mcp.annotation.McpPrompt;
