@@ -127,6 +127,7 @@ Needs only Docker. One command builds the server and starts Redis and Keycloak, 
 clients, scopes and audience mappers already loaded from `docker/keycloak/mcp-realm.json`.
 
 ```bash
+./docker/init-secrets.sh        # once: random client secrets and admin password in .env (git-ignored)
 docker compose up -d --build --wait
 ./docker/smoke-test.sh          # anonymous call rejected, scoped tool allowed, wrong scope denied
 ```
@@ -134,7 +135,7 @@ docker compose up -d --build --wait
 | Service | URL on this machine | Notes |
 |---|---|---|
 | MCP server | `http://localhost:8080/mcp` | Streamable HTTP; health at `/actuator/health` |
-| Keycloak | `http://localhost:8081` | Admin console: `admin` / `admin` (local only) |
+| Keycloak | `http://localhost:8081` | Admin console: `admin` / `KC_ADMIN_PASSWORD` from `.env` (local only) |
 | Redis | `localhost:6379` | Idempotency locks for refunds |
 
 Two demo clients show scoping:
@@ -147,8 +148,10 @@ Two demo clients show scoping:
 
 Every token carries `tenant_id=tenant-demo` and the audience `http://localhost:8080/mcp`, so
 audience validation stays on. Ports are published on `127.0.0.1` only, and the server runs as a
-non-root user. The client secrets and admin password are public demo values: never reuse this
-realm file outside your machine.
+non-root user. No secret is stored in this repository: `init-secrets.sh` generates the client secrets
+and the admin password on your machine, and Keycloak reads them from the environment when it imports
+the realm (placeholders such as `${MCP_ORDERS_AGENT_SECRET}` in `docker/keycloak/mcp-realm.json`).
+Docker Compose refuses to start until `.env` exists.
 
 **MCP Inspector:** `npx @modelcontextprotocol/inspector`, transport `Streamable HTTP`,
 URL `http://localhost:8080/mcp`, and paste `Bearer $(./docker/get-token.sh engineering)` as the
@@ -215,7 +218,7 @@ This is a demo, and these gaps are deliberate:
   The approver here is a client-credentials client standing in for a person; production would use a user login (authorization code + MFA).
 - Approval runs outside the MCP session (REST), so it works with any client. MCP elicitation, where the server
   asks the user in the client's own UI, is not used.
-- The Keycloak realm in `docker/` is for local use: fixed client secrets, `start-dev`, plain HTTP.
+- The Keycloak setup in `docker/` is for local use: `start-dev`, plain HTTP, client-credentials clients standing in for people.
 - Tool descriptions are checked by [ai-eval](https://github.com/Adit12T/ai-eval) (`suites/mcp-server.yaml`: protocol, the full
   scope matrix, guardrails, idempotency, approval); whether an agent picks the right tool from them has not been scored yet.
 

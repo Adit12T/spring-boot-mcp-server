@@ -5,12 +5,16 @@
 #   ./docker/get-token.sh orders payments:refund orders:read + payments:refund
 #   ./docker/get-token.sh approver               payments:approve (a person approving refunds)
 set -eu
+# Client secrets come from .env, created by ./docker/init-secrets.sh (or from the environment).
+env_file="$(dirname "$0")/../.env"
+[ -f "$env_file" ] && . "$env_file"
 case "${1:-engineering}" in
-  engineering) id=mcp-engineering-agent; secret=engineering-agent-dev-secret ;;
-  orders)      id=mcp-orders-agent;      secret=orders-agent-dev-secret ;;
-  approver)    id=mcp-refund-approver;   secret=refund-approver-dev-secret ;;
+  engineering) id=mcp-engineering-agent; secret=${MCP_ENGINEERING_AGENT_SECRET:-} ;;
+  orders)      id=mcp-orders-agent;      secret=${MCP_ORDERS_AGENT_SECRET:-} ;;
+  approver)    id=mcp-refund-approver;   secret=${MCP_REFUND_APPROVER_SECRET:-} ;;
   *) echo "usage: $0 engineering|orders|approver [extra-scope]" >&2; exit 2 ;;
 esac
+[ -n "$secret" ] || { echo "No client secret: run ./docker/init-secrets.sh first" >&2; exit 1; }
 extra=""
 [ -n "${2:-}" ] && extra="--data-urlencode scope=$2"
 # shellcheck disable=SC2086

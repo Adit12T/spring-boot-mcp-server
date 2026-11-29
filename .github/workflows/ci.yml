@@ -29,6 +29,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Generate local secrets (.env, not committed)
+        run: ./docker/init-secrets.sh
+
       - name: Start MCP server, Redis and Keycloak
         run: docker compose up -d --build --wait --wait-timeout 300
 

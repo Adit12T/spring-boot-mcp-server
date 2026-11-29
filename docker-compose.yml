@@ -1,10 +1,11 @@
 # Whole stack: MCP server + Redis (idempotency locks) + Keycloak (tokens) with the realm pre-loaded.
 #
+#   ./docker/init-secrets.sh             # once: random client secrets and admin password in .env
 #   docker compose up -d --build --wait
 #   ./docker/get-token.sh engineering     # prints a token for the read-only engineering tools
 #
-# Local development only: the client secrets in docker/keycloak/mcp-realm.json and the Keycloak
-# admin password are public demo values.
+# Local development only. No secret is stored in this repository: Keycloak fills the client secrets in
+# docker/keycloak/mcp-realm.json from the environment when it imports the realm.
 
 name: spring-boot-mcp-server
 
@@ -44,7 +45,11 @@ services:
     command: ["start-dev", "--import-realm"]
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
-      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD:?run ./docker/init-secrets.sh first}
+      # Read by the realm import (placeholders in docker/keycloak/mcp-realm.json).
+      MCP_ENGINEERING_AGENT_SECRET: ${MCP_ENGINEERING_AGENT_SECRET:?run ./docker/init-secrets.sh first}
+      MCP_ORDERS_AGENT_SECRET: ${MCP_ORDERS_AGENT_SECRET:?run ./docker/init-secrets.sh first}
+      MCP_REFUND_APPROVER_SECRET: ${MCP_REFUND_APPROVER_SECRET:?run ./docker/init-secrets.sh first}
       # One issuer URL for everyone: the server reaches Keycloak as keycloak:8081 inside Docker,
       # and you reach it as localhost:8081 from this machine. Tokens always say iss=http://keycloak:8081/...
       KC_HTTP_PORT: "8081"
