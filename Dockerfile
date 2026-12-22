@@ -1,6 +1,8 @@
 # syntax=docker/dockerfile:1
 # Build: Maven inside the image, so `docker compose up --build` needs no local JDK or Maven.
 FROM maven:3.9-eclipse-temurin-21 AS build
+# Retry longer when Maven Central answers 429 (Too Many Requests).
+ENV MAVEN_ARGS=-Daether.connector.http.retryHandler.count=8
 WORKDIR /build
 COPY pom.xml .
 RUN --mount=type=cache,target=/root/.m2 mvn -B -q dependency:go-offline || true
