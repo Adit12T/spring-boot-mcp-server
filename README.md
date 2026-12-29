@@ -44,6 +44,7 @@ flowchart LR
 | Human approval | Refunds above a threshold (100.00 by default) move no money until a person approves them. Approval is a REST API that needs `payments:approve`, a scope no agent client has, and the requester can never approve their own request | `RefundApprovalService`, `RefundApprovalController` |
 | Tool hints | Every tool declares `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, so clients can ask for confirmation before the refund tool | `@McpTool(annotations = ...)` |
 | Structured errors | Tools return an error code, message and recovery hint, so the agent knows whether to retry | DTOs in `dto/` |
+| No stack traces | A bad MCP request gets a short JSON-RPC error. The MCP Java SDK sends the whole exception by default | `McpErrorConfig` |
 
 A sample audit line:
 
@@ -184,7 +185,7 @@ No Redis or Keycloak is needed to run the tests.
 
 | Test class | What it proves |
 |---|---|
-| `McpServerSecurityIntegrationTests` | Starts the whole server against a stand-in identity provider and sends real signed tokens: anonymous calls get 401 with a pointer to the resource metadata, a token for another audience is rejected, a token for this server is accepted, and a tool is denied without its scope (and the denial is recorded) |
+| `McpServerSecurityIntegrationTests` | Starts the whole server against a stand-in identity provider and sends real signed tokens: anonymous calls get 401 with a pointer to the resource metadata, a token for another audience is rejected, a token for this server is accepted, a tool is denied without its scope (and the denial is recorded), and bad requests get a short error with no stack trace |
 | `ToolCallAspectTests` | Audit events never contain argument values, outcomes are classified correctly, and the rate limit is per tool |
 | `ProductionPaymentMcpToolsTests` | Refund input guardrails, the idempotency lock's life cycle, rejection of a reused key, and refunds above the threshold held without touching Redis |
 | `RefundApprovalServiceTests` | Separation of duties, same request on retry, the refund returned after approval, tenant isolation, rejection, expiry |
