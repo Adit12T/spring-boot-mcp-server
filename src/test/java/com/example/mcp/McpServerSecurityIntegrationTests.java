@@ -34,9 +34,11 @@ import java.net.InetSocketAddress;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
+import java.util.List;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -210,6 +212,24 @@ class McpServerSecurityIntegrationTests {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(INITIALIZE))
             .andExpect(status().isOk());
+    }
+
+    @Test
+    void badMcpRequestsGetAShortErrorAndNoStackTrace() throws Exception {
+        String bearer = "Bearer " + token("http://localhost/mcp", "edi:read");
+        String list = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}";
+        String both = "application/json, text/event-stream";
+        for (var request : List.of(
+                post("/mcp").header("Accept", both).content(list),
+                post("/mcp").header("Accept", both).header("Mcp-Session-Id", "unknown").content(list),
+                post("/mcp").header("Accept", both).content("{bad"),
+                post("/mcp").header("Accept", "text/plain").content(list))) {
+            String body = mockMvc.perform(request.header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().is4xxClientError())
+                .andReturn().getResponse().getContentAsString();
+            assertTrue(body.startsWith("{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32"), body);
+            assertFalse(body.contains("stackTrace") || body.contains("io.modelcontextprotocol"), body);
+        }
     }
 
     @Test
